@@ -5,7 +5,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -372,3 +372,64 @@ async def test_invalid_policy_snapshot_preserves_local_access(adapter, invalid_f
     await bridge._sync_policy_from_core()
     assert bridge._policy.dm_policy == "open"
     assert bridge._policy.group_policy == "allowlist"
+
+
+async def test_connect_consumes_new_member_marker_and_delivers_existing_message(
+    adapter, monkeypatch, tmp_path,
+):
+    from test_bridge import FakeComm, detail
+
+    from cws_agent_sdk.reporters import OnlineReporter
+    from cws_agent_sdk.services import CommService, CoreService
+
+    # The fixture supplies the host boundary. The adapter must construct its
+    # own bridge and drive startup against the real on-disk marker.
+    original_bridge = adapter._bridge
+    await original_bridge.stop()
+    adapter._bridge = None
+    monkeypatch.setitem(type(adapter).connect.__globals__, "_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(CwsConfig, "from_env", lambda: config())
+    monkeypatch.setattr(adapter, "_build_orientation", AsyncMock())
+
+    storage = FileStorage(tmp_path)
+    identity = {"org_id": "org", "member_id": "agent"}
+    storage.write_json("new-member.json", identity)
+    storage.write_json("sync_seq.json", {"seq": 99})
+    storage.write_json("dedup.json", ["conv-1:1"])
+    fake_comm = FakeComm()
+    fake_comm.messages["conv-1:1"] = detail(1, seq=1)
+
+    monkeypatch.setattr(TokenManager, "exchange_current_key", AsyncMock(return_value="test"))
+    monkeypatch.setattr(TokenManager, "get_access_token", AsyncMock(return_value="test"))
+    monkeypatch.setattr(CoreService, "me", AsyncMock(return_value=identity))
+    monkeypatch.setattr(CoreService, "get_member", AsyncMock(return_value={
+        "owner_member_id": "user-7", "display_name": "Owner",
+    }))
+    monkeypatch.setattr(CommService, "sync_status", AsyncMock(return_value={"last_delivered_seq": 0}))
+    monkeypatch.setattr(CommService, "get_message", fake_comm.get_message)
+    monkeypatch.setattr(CommService, "get_conversation", fake_comm.get_conversation)
+    monkeypatch.setattr(CommService, "mark_read", fake_comm.mark_read)
+    monkeypatch.setattr(CwsBridge, "_sync_policy_from_core", AsyncMock())
+    monkeypatch.setattr(CwsBridge, "_ack_received", AsyncMock())
+    monkeypatch.setattr(OnlineReporter, "report", AsyncMock())
+    monkeypatch.setattr(CwsWsClient, "start", Mock())
+    monkeypatch.setattr(CwsWsClient, "wait_until_connected", AsyncMock())
+    monkeypatch.setattr(CwsWsClient, "is_open", lambda self: True)
+    sync = AsyncMock(return_value={
+        "events": [{"seq": 1, "message_id": 1, "conversation_id": "conv-1"}],
+        "next_cursor": "1",
+        "has_more": False,
+    })
+    monkeypatch.setattr(CommService, "sync", sync)
+    monkeypatch.setattr(CommService, "sync_ack", AsyncMock())
+
+    try:
+        assert await adapter.connect() is True
+        await asyncio.wait_for(asyncio.gather(*adapter._bridge._bg_tasks), timeout=2)
+        adapter.handle_message.assert_awaited_once()
+        assert adapter.handle_message.await_args.args[0].message_id == "1"
+        assert storage.read("new-member.json") is None
+        assert storage.read_json("sync_seq.json") == {"seq": 1, "inbox_started": True}
+        sync.assert_awaited_once_with(0, config().device_id)
+    finally:
+        await adapter.disconnect()

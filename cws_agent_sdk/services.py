@@ -358,6 +358,9 @@ class CommService:
             json={"since_seq": int(since_seq), "device_id": device_id, "limit": limit},
         )
 
+    async def sync_status(self) -> dict:
+        return await self._http.get("/api/v1/sync/status")
+
     async def sync_ack(self, device_id: str, seq: int, app_version: str = "") -> None:
         await self._http.post(
             "/api/v1/sync/ack",

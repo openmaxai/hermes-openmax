@@ -55,6 +55,7 @@ class CwsWsClient:
         ticket_provider: Callable[[], Awaitable[str]],
         on_frame: Callable[[Frame], Awaitable[None]],
         on_reconnected: Optional[Callable[[], Awaitable[None]]] = None,
+        on_disconnected: Optional[Callable[[], None]] = None,
         on_auth_reset: Optional[Callable[[], None]] = None,
         on_fatal: Optional[Callable[[int, str], None]] = None,
         logger: Optional[Logger] = None,
@@ -63,6 +64,7 @@ class CwsWsClient:
         self._ticket_provider = ticket_provider
         self._on_frame = on_frame
         self._on_reconnected = on_reconnected
+        self._on_disconnected = on_disconnected
         self._on_auth_reset = on_auth_reset
         self._on_fatal = on_fatal
         self._log = logger or StdLogger("[cws-ws]")
@@ -208,6 +210,8 @@ class CwsWsClient:
             except Exception as exc:  # noqa: BLE001 — any transport error → backoff+retry
                 self._log.warn("connect error:", exc)
             finally:
+                if self._conn is not None and self._on_disconnected:
+                    self._on_disconnected()
                 self._conn = None
                 self._connected.clear()
             if self._stopping:

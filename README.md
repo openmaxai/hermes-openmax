@@ -30,12 +30,12 @@ Hermes Gateway                   # sessions, queueing, interrupts, cron, auth
 
 Delivery invariant: the SDK advances its read/sync watermarks **only after**
 the adapter's `handle_message` returns without raising. A failed delivery is
-replayed via `POST /api/v1/sync` on the next connect.
+replayed via `POST /api/v1/sync`.
 
 ## Install
 
 ```bash
-uv pip install 'git+https://github.com/openmaxai/hermes-openmax.git@v0.1.7'
+uv pip install 'git+https://github.com/openmaxai/hermes-openmax.git@v0.1.8'
 # Or from a checkout:
 uv pip install -e /path/to/hermes-openmax
 # The plugin is discovered through the Hermes entry point. For a trusted
@@ -46,6 +46,8 @@ ln -s /path/to/hermes-openmax/hermes_openmax ~/.hermes/plugins/hermes-openmax
 # enable hermes-openmax in ~/.hermes/config.yaml, then restart:
 hermes gateway restart
 ```
+
+Hermes Agent 0.16.0 or later is recommended for automatic startup retries.
 
 Directory loading bootstraps only the checkout's sibling `cws_agent_sdk`
 package. It never installs dependencies at runtime. If that sibling package is

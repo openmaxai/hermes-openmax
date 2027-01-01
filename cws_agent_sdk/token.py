@@ -106,6 +106,12 @@ class TokenManager:
             await self._exchange()
             return self._access_token
 
+    async def exchange_current_key(self) -> str:
+        """Get a new session for the configured API key, bypassing cached tokens."""
+        async with self._lock:
+            await self._exchange()
+            return self._access_token
+
     async def get_ws_ticket(self) -> str:
         token = await self.get_access_token()
         resp = await self._http.post(

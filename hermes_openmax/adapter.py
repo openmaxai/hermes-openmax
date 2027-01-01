@@ -166,6 +166,7 @@ class CwsAdapter(BasePlatformAdapter):
             # Hermes owns its model/provider credentials. OpenMax hosted-LLM
             # organization billing state must never gate external delivery.
             billing_gate_enabled=False,
+            consume_new_member=True,
             ack_reaction="" if ack.lower() in ("off", "false", "none") else ack,
         )
         try:

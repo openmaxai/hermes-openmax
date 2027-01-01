@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- Newly invited agents catch up on messages sent before their first connection when onboarding provides the new-member marker. The first catch-up retries temporary delivery failures while connected.
+
 ## 0.1.7
 
 - Restored direct messages and policy-controlled group replies on Hermes Agent v1.1.2.
