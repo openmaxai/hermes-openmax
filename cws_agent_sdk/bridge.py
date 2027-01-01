@@ -165,9 +165,6 @@ class CwsBridge:
         self._member_names: "OrderedDict[str, str]" = (
             OrderedDict()
         )  # member_id -> display_name
-        self._participants: "OrderedDict[str, set]" = (
-            OrderedDict()
-        )  # conv_id -> display names seen
         self._agent_turns: "OrderedDict[str, deque[float]]" = OrderedDict()
         self._agent_fingerprints: "OrderedDict[str, float]" = OrderedDict()
         self._agent_loop_admitted: "OrderedDict[str, None]" = OrderedDict()
@@ -310,22 +307,34 @@ class CwsBridge:
                 if not self._cfg.org_id:
                     self._cfg.org_id = str(me.get("org_id") or "")
             self._policy.self_display_name = str(me.get("display_name") or "")
-            await self._sync_owner_from_core()
-            await self._sync_policy_from_core()
         except CwsApiError as exc:
+            if not self.owner_member_id:
+                raise
             self._log.warn("identity/owner resolve failed (non-fatal):", exc)
+            return
 
-    async def _sync_owner_from_core(self, *, notify: bool = False) -> bool:
+        await self._sync_owner_from_core(require_record=not self.owner_member_id)
+        await self._sync_policy_from_core()
+
+    async def _sync_owner_from_core(
+        self, *, notify: bool = False, require_record: bool = False
+    ) -> bool:
         """Reconcile the local owner cache from Core's authenticated member view."""
         member_id = self._cfg.member_id
         if not member_id:
+            if require_record:
+                raise ValueError("Owner lookup requires a member ID")
             return False
 
         change: Optional[dict] = None
         async with self._owner_sync_lock:
             try:
                 member = await self.core.get_member(member_id)
+                if not isinstance(member, dict) or member.get("member_id") != member_id:
+                    raise ValueError("Owner lookup returned an invalid member record")
             except Exception as exc:  # noqa: BLE001 — control sync is best-effort
+                if require_record:
+                    raise
                 self._log.warn("owner sync failed; keeping local owner:", exc)
                 return False
 
@@ -502,9 +511,9 @@ class CwsBridge:
         cmid = new_client_msg_id()
         self._remember_own(cmid)
         outbound_metadata = self._outbound_agent_metadata(metadata, cmid)
-        receipt = await self.comm.send_message(
+        receipt = await self.comm.send_text(
             conversation_id,
-            self._canonicalize_mentions(conversation_id, content),
+            content,
             reply_to=reply_to,
             metadata=outbound_metadata,
             client_msg_id=cmid,
@@ -992,8 +1001,6 @@ class CwsBridge:
                 "group_no_mention",
                 "group_silent",
             )
-            if msg.sender_name and (not is_group or context_eligible):
-                self._record_participant(conversation_id, msg.sender_name)
             if is_group and context_eligible:
                 # Allowed background traffic is cached in a small bridge-owned
                 # history window. Rejected groups/senders never enter context.
@@ -1620,28 +1627,6 @@ class CwsBridge:
                 "owner_member_id": self.owner_member_id,
             },
         )
-
-    # -- outbound mention canonicalization (zylos mention.js parity) -----------
-
-    def _record_participant(self, conversation_id: str, name: str) -> None:
-        names = self._participants.setdefault(conversation_id, set())
-        names.add(name)
-        while len(self._participants) > 512:
-            self._participants.popitem(last=False)
-
-    def _canonicalize_mentions(self, conversation_id: str, text: str) -> str:
-        """Rewrite @name to the participant's exact display_name (longest-first,
-        case-insensitive) so the FE's participant-name matcher highlights it."""
-        if not text or "@" not in text:
-            return text
-        import re
-
-        names = sorted(
-            self._participants.get(conversation_id, ()), key=len, reverse=True
-        )
-        for name in names:
-            text = re.sub("@" + re.escape(name), "@" + name, text, flags=re.IGNORECASE)
-        return text
 
     # -- small state helpers ---------------------------------------------------
 

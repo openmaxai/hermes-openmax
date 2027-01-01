@@ -40,6 +40,9 @@ class FakeComm:
         self.reactions_removed = getattr(self, "reactions_removed", [])
         self.reactions_removed.append((str(message_id), code))
 
+    async def send_text(self, conv_id, text, **kw):
+        return await self.send_message(conv_id, text, **kw)
+
     async def send_message(self, conv_id, text, **kw):
         from cws_agent_sdk.types import SendReceipt
 

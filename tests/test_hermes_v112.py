@@ -14,12 +14,14 @@ from cws_agent_sdk.access_policy import AccessPolicyConfig
 from cws_agent_sdk.bridge import CwsBridge
 from cws_agent_sdk.codec import FRAME_SYSTEM, Frame
 from cws_agent_sdk.config import CwsConfig
+from cws_agent_sdk.errors import CwsApiError
 from cws_agent_sdk.http import CwsHttpClient
 from cws_agent_sdk.providers import FileStorage
 from cws_agent_sdk.token import TokenManager, accept_invitation, register_agent
 from cws_agent_sdk.types import InboundMessage
 from cws_agent_sdk.ws import CwsWsClient
 import cws_agent_sdk.ws as ws_module
+from test_startup_owner import startup_bridge
 
 
 def config():
@@ -83,6 +85,40 @@ def incoming(conversation_type):
         metadata={"reply_to_text": "quoted", "group_context": "context"},
         media=[{"path": "/tmp/example.png", "type": "image"}],
     )
+
+
+async def test_adapter_retries_connection_after_owner_lookup_failure(
+    adapter, monkeypatch, tmp_path
+):
+    await adapter._bridge.stop()
+    first = startup_bridge(tmp_path, adapter._on_inbound)
+    second = startup_bridge(tmp_path, adapter._on_inbound)
+    error = CwsApiError("Service unavailable", status=503)
+    first.core.get_member.side_effect = error
+    first.stop = AsyncMock(wraps=first.stop)
+    bridges = iter((first, second))
+    monkeypatch.setenv("CWS_BFF_URL", "https://bff.test")
+    monkeypatch.setenv("CWS_WS_URL", "wss://comm.test")
+    monkeypatch.setenv("CWS_API_KEY", "test-key")
+    monkeypatch.setitem(
+        adapter.connect.__func__.__globals__, "CwsBridge",
+        lambda *_args, **_kwargs: next(bridges),
+    )
+    monkeypatch.setattr(adapter, "_build_orientation", AsyncMock())
+    try:
+        with pytest.raises(CwsApiError) as raised:
+            await adapter.connect()
+        assert raised.value is error
+        first._ws.start.assert_not_called()
+        first.stop.assert_awaited_once()
+        assert adapter._bridge is None
+        assert await adapter.connect(is_reconnect=True)
+        assert adapter._bridge is second
+        second._ws.start.assert_called_once()
+        assert second.owner_member_id == "owner-1"
+    finally:
+        await adapter.disconnect()
+        await second.stop()
 
 
 @pytest.mark.parametrize("conversation_type", ["dm", "group"])

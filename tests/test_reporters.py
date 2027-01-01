@@ -209,8 +209,8 @@ async def test_config_hot_update_frames(tmp_path):
         on_config_event=on_cfg,
     )
 
-    async def get_member(_member_id):
-        return {"owner_member_id": "owner-from-core"}
+    async def get_member(member_id):
+        return {"member_id": member_id, "owner_member_id": "owner-from-core"}
 
     b.core.get_member = get_member
 
@@ -294,8 +294,8 @@ async def test_core_without_owner_preserves_first_dm_fallback(tmp_path):
     bridge.owner_member_id = "first-dm-owner"
     bridge._save_policy_state()
 
-    async def get_member(_member_id):
-        return {"owner_member_id": ""}
+    async def get_member(member_id):
+        return {"member_id": member_id}
 
     bridge.core.get_member = get_member
 

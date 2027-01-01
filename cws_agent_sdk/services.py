@@ -84,7 +84,10 @@ class AccessPolicyService:
 
 class CommService:
     def __init__(self, http: CwsHttpClient):
+        from .mentions import OutboundMentions
+
         self._http = http
+        self.outbound_mentions = OutboundMentions(self)
 
     # -- messages --------------------------------------------------------
 
@@ -97,6 +100,7 @@ class CommService:
         metadata: Optional[dict] = None,
         priority: int = 3,
         client_msg_id: Optional[str] = None,
+        mentions: Optional[list[dict]] = None,
     ) -> SendReceipt:
         from .codec import looks_like_markdown
 
@@ -113,6 +117,8 @@ class CommService:
             },
             "priority": priority,
         }
+        if mentions:
+            body["mentions"] = mentions
         if reply_to:
             body["parent_id"] = str(reply_to)
         if metadata:
@@ -376,6 +382,20 @@ class CommService:
 
     async def get_conversation(self, conversation_id: str) -> dict:
         return await self._http.get(f"/api/v1/conversations/{conversation_id}")
+
+    async def conversation_members(self, conversation_id: str) -> list[dict]:
+        rows = await self._http.get(f"/api/v1/conversations/{conversation_id}/members")
+        if isinstance(rows, dict):
+            rows = rows.get("data", rows.get("members"))
+        if not isinstance(rows, list):
+            raise ValueError("Invalid conversation roster")
+        return rows
+
+    async def send_text(self, conversation_id: str, text: str, **kwargs) -> SendReceipt:
+        text, mentions = await self.outbound_mentions.resolve(conversation_id, text)
+        if mentions:
+            kwargs["mentions"] = mentions
+        return await self.send_message(conversation_id, text, **kwargs)
 
     async def create_dm(self, peer_member_id: str) -> dict:
         """Get-or-create the DM with another member (idempotent per pair)."""

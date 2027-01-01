@@ -732,7 +732,7 @@ def handle_comm(args: dict, **kw: Any) -> str:
                 )
             }
         if a == "send":
-            r = await comm.send_message(
+            r = await comm.send_text(
                 args["conversation_id"], args["text"], reply_to=args.get("reply_to")
             )
             return {"sent": True, "message_id": r.message_id}

@@ -123,7 +123,7 @@ async def _standalone_send(
     tokens = TokenManager(cfg, storage=FileStorage("~/.hermes/platforms/cws"))
     http = CwsHttpClient(cfg, tokens)
     try:
-        receipt = await CommService(http).send_message(chat_id, message)
+        receipt = await CommService(http).send_text(chat_id, message)
         return {"success": True, "message_id": receipt.message_id}
     except Exception as exc:  # noqa: BLE001 — cron caller expects a dict, not a raise
         return {"success": False, "error": str(exc)}
